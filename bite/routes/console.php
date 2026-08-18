@@ -2,7 +2,14 @@
 
 use Illuminate\Support\Facades\Schedule;
 
-Schedule::call(fn () => \App\Models\Order::cancelExpired())
+Schedule::call(function (): void {
+    \App\Models\Shop::query()->pluck('id')->each(
+        fn ($shopId) => app(\App\Tenancy\TenantContext::class)->runForShop(
+            (int) $shopId,
+            fn () => \App\Models\Order::cancelExpired(),
+        )
+    );
+})
     ->name('orders.cancel-expired')
     ->everyMinute();
 

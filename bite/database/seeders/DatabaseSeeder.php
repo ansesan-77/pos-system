@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Models\User;
+use App\Tenancy\TenantContext;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 use RuntimeException;
@@ -39,27 +40,29 @@ class DatabaseSeeder extends Seeder
             ],
         ]);
 
-        // 2. Create the Admin User
-        \App\Models\User::create([
-            'shop_id' => $shop->id,
-            'name' => 'Nasser Admin',
-            'email' => 'admin@bite.com',
-            'password' => bcrypt('password'),
-            'role' => 'admin',
-        ]);
+        app(TenantContext::class)->runForShop($shop->id, function () use ($shop): void {
+            // 2. Create the Admin User
+            \App\Models\User::create([
+                'shop_id' => $shop->id,
+                'name' => 'Nasser Admin',
+                'email' => 'admin@bite.com',
+                'password' => bcrypt('password'),
+                'role' => 'admin',
+            ]);
 
-        // 2.5 Create the Super Admin User
-        $superAdmin = \App\Models\User::create([
-            'shop_id' => $shop->id,
-            'name' => 'Bite Platform Owner',
-            'email' => 'super@bite.com',
-            'password' => bcrypt('password'),
-            'role' => 'admin',
-        ]);
-        $superAdmin->is_super_admin = true;
-        $superAdmin->save();
+            // 2.5 Create the Super Admin User
+            $superAdmin = \App\Models\User::create([
+                'shop_id' => $shop->id,
+                'name' => 'Bite Platform Owner',
+                'email' => 'super@bite.com',
+                'password' => bcrypt('password'),
+                'role' => 'admin',
+            ]);
+            $superAdmin->is_super_admin = true;
+            $superAdmin->save();
 
-        // 3. Seed demo menu (categories, products, modifiers)
-        (new DemoMenuSeeder)->seedForShop($shop);
+            // 3. Seed demo menu (categories, products, modifiers)
+            (new DemoMenuSeeder)->seedForShop($shop);
+        });
     }
 }

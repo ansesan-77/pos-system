@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\Shop;
 use App\Models\User;
 use App\Services\ImageService;
+use App\Tenancy\TenantContext;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
@@ -77,7 +78,10 @@ class SourdoughMenuSeeder extends Seeder
 
         if ($existing) {
             $this->command?->info('Sourdough shop exists — adding photos to products missing images...');
-            $this->addPhotosToExistingProducts($existing);
+            app(TenantContext::class)->runForShop(
+                $existing->id,
+                fn () => $this->addPhotosToExistingProducts($existing),
+            );
 
             return;
         }
@@ -104,15 +108,17 @@ class SourdoughMenuSeeder extends Seeder
         $shop->trial_ends_at = now()->addYears(10);
         $shop->save();
 
-        User::forceCreate([
-            'shop_id' => $shop->id,
-            'name' => 'Sourdough Admin',
-            'email' => 'admin@sourdough.om',
-            'password' => Hash::make($adminPassword),
-            'role' => 'admin',
-        ]);
+        app(TenantContext::class)->runForShop($shop->id, function () use ($adminPassword, $shop): void {
+            User::forceCreate([
+                'shop_id' => $shop->id,
+                'name' => 'Sourdough Admin',
+                'email' => 'admin@sourdough.om',
+                'password' => Hash::make($adminPassword),
+                'role' => 'admin',
+            ]);
 
-        $this->seedForShop($shop);
+            $this->seedForShop($shop);
+        });
     }
 
     private function adminPassword(): string
@@ -133,6 +139,14 @@ class SourdoughMenuSeeder extends Seeder
     }
 
     public function seedForShop(Shop $shop): void
+    {
+        app(TenantContext::class)->runForShop(
+            $shop->id,
+            fn () => $this->seedForShopWithinTenant($shop),
+        );
+    }
+
+    private function seedForShopWithinTenant(Shop $shop): void
     {
         // ── Categories ───────────────────────────────────────────
         $breads = Category::create([

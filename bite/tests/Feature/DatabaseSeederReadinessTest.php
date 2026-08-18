@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\Shop;
 use App\Models\User;
 use App\Services\ImageService;
+use App\Tenancy\TenantContext;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\DemoMenuSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -44,9 +45,11 @@ class DatabaseSeederReadinessTest extends TestCase
 
         $this->assertTrue((bool) ($shop->branding['onboarding_completed'] ?? false));
         $this->assertTrue($shop->trial_ends_at->isFuture());
-        $this->assertSame(18, Product::where('shop_id', $shop->id)->count());
-        $this->assertSame(18, Product::where('shop_id', $shop->id)->whereNotNull('image_url')->count());
-        $this->assertSame(0, Product::where('shop_id', $shop->id)->where('image_url', 'like', 'http%')->count());
+        app(TenantContext::class)->runForShop($shop->id, function () use ($shop): void {
+            $this->assertSame(18, Product::where('shop_id', $shop->id)->count());
+            $this->assertSame(18, Product::where('shop_id', $shop->id)->whereNotNull('image_url')->count());
+            $this->assertSame(0, Product::where('shop_id', $shop->id)->where('image_url', 'like', 'http%')->count());
+        });
 
         $this->assertSame($shop->id, $admin->shop_id);
         $this->assertSame('admin', $admin->role);
@@ -105,14 +108,18 @@ class DatabaseSeederReadinessTest extends TestCase
 
         $this->seed(DemoMenuSeeder::class);
 
-        $demoProduct = Product::where('shop_id', $demoShop->id)
-            ->where('name_en', 'Karak Tea')
-            ->firstOrFail();
+        app(TenantContext::class)->runForShop($demoShop->id, function () use ($demoShop): void {
+            $demoProduct = Product::where('shop_id', $demoShop->id)
+                ->where('name_en', 'Karak Tea')
+                ->firstOrFail();
 
-        $this->assertSame(1, Product::where('shop_id', $demoShop->id)->where('name_en', 'Karak Tea')->count());
-        $this->assertStringStartsWith('products/demo-', (string) $demoProduct->image_url);
-        $this->assertStringEndsWith('-full.webp', (string) $demoProduct->image_url);
-        $this->assertSame(0, Product::where('shop_id', $otherShop->id)->whereNotNull('image_url')->count());
+            $this->assertSame(1, Product::where('shop_id', $demoShop->id)->where('name_en', 'Karak Tea')->count());
+            $this->assertStringStartsWith('products/demo-', (string) $demoProduct->image_url);
+            $this->assertStringEndsWith('-full.webp', (string) $demoProduct->image_url);
+        });
+        app(TenantContext::class)->runForShop($otherShop->id, function () use ($otherShop): void {
+            $this->assertSame(0, Product::where('shop_id', $otherShop->id)->whereNotNull('image_url')->count());
+        });
     }
 
     public function test_default_seed_is_blocked_in_production(): void

@@ -6,6 +6,7 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\Shop;
 use App\Models\User;
+use App\Tenancy\TenantContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
@@ -150,9 +151,11 @@ class HandoffReadinessCheckCommandTest extends TestCase
     public function test_handoff_check_fails_when_admin_uses_default_password_hash(): void
     {
         $shop = $this->createReadyShop(['slug' => 'default-password-restaurant']);
-        User::where('shop_id', $shop->id)
-            ->where('role', 'admin')
-            ->update(['password' => Hash::make('password')]);
+        app(TenantContext::class)->runForShop($shop->id, function () use ($shop): void {
+            User::where('shop_id', $shop->id)
+                ->where('role', 'admin')
+                ->update(['password' => Hash::make('password')]);
+        });
         $logPath = $this->writeLog('[2026-06-25 12:00:00] local.INFO: Handoff drill clean.');
         $this->fakeHealthyHttpFor($shop);
 
@@ -174,7 +177,10 @@ class HandoffReadinessCheckCommandTest extends TestCase
     public function test_handoff_check_fails_when_staff_pin_is_not_hashed(): void
     {
         $shop = $this->createReadyShop(['slug' => 'raw-pin-restaurant']);
-        User::where('shop_id', $shop->id)->update(['pin_code' => '2468']);
+        app(TenantContext::class)->runForShop(
+            $shop->id,
+            fn () => User::where('shop_id', $shop->id)->update(['pin_code' => '2468']),
+        );
         $logPath = $this->writeLog('[2026-06-25 12:00:00] local.INFO: Handoff drill clean.');
         $this->fakeHealthyHttpFor($shop);
 
@@ -194,7 +200,10 @@ class HandoffReadinessCheckCommandTest extends TestCase
     public function test_handoff_check_fails_when_orderable_product_has_no_menu_photo(): void
     {
         $shop = $this->createReadyShop(['slug' => 'missing-photo-restaurant']);
-        Product::where('shop_id', $shop->id)->update(['image_url' => null]);
+        app(TenantContext::class)->runForShop(
+            $shop->id,
+            fn () => Product::where('shop_id', $shop->id)->update(['image_url' => null]),
+        );
         $logPath = $this->writeLog('[2026-06-25 12:00:00] local.INFO: Handoff drill clean.');
         $this->fakeHealthyHttpFor($shop);
 
@@ -214,9 +223,12 @@ class HandoffReadinessCheckCommandTest extends TestCase
     public function test_handoff_check_fails_when_orderable_product_photo_is_remote(): void
     {
         $shop = $this->createReadyShop(['slug' => 'remote-photo-restaurant']);
-        Product::where('shop_id', $shop->id)->update([
-            'image_url' => 'https://images.pexels.com/photos/675951/pexels-photo-675951.jpeg?auto=compress&cs=tinysrgb&w=800',
-        ]);
+        app(TenantContext::class)->runForShop(
+            $shop->id,
+            fn () => Product::where('shop_id', $shop->id)->update([
+                'image_url' => 'https://images.pexels.com/photos/675951/pexels-photo-675951.jpeg?auto=compress&cs=tinysrgb&w=800',
+            ]),
+        );
         $logPath = $this->writeLog('[2026-06-25 12:00:00] local.INFO: Handoff drill clean.');
         $this->fakeHealthyHttpFor($shop);
 
@@ -421,7 +433,10 @@ class HandoffReadinessCheckCommandTest extends TestCase
     {
         $shop = $this->createReadyShop(['slug' => 'duplicate-live-menu-image']);
         $category = $shop->categories()->firstOrFail();
-        $existingProductName = Product::where('shop_id', $shop->id)->firstOrFail()->name_en;
+        $existingProductName = app(TenantContext::class)->runForShop(
+            $shop->id,
+            fn () => Product::where('shop_id', $shop->id)->firstOrFail()->name_en,
+        );
         Product::factory()->create([
             'shop_id' => $shop->id,
             'category_id' => $category->id,

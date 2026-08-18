@@ -6,6 +6,7 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\Shop;
 use App\Services\ImageService;
+use App\Tenancy\TenantContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -51,8 +52,10 @@ class OptimizeImagesCommandTest extends TestCase
         $this->artisan('images:optimize')
             ->assertExitCode(0);
 
-        $product->refresh();
-        $this->assertStringContainsString('-full.', $product->image_url);
+        app(TenantContext::class)->runForShop($shop->id, function () use ($product): void {
+            $product->refresh();
+            $this->assertStringContainsString('-full.', $product->image_url);
+        });
     }
 
     /**
@@ -77,8 +80,10 @@ class OptimizeImagesCommandTest extends TestCase
         $this->artisan('images:optimize')
             ->assertExitCode(0);
 
-        $product->refresh();
-        $this->assertNull($product->image_url);
+        app(TenantContext::class)->runForShop($shop->id, function () use ($product): void {
+            $product->refresh();
+            $this->assertNull($product->image_url);
+        });
     }
 
     /**
@@ -107,8 +112,10 @@ class OptimizeImagesCommandTest extends TestCase
             ->expectsOutputToContain('SKIP')
             ->assertExitCode(0);
 
-        $product->refresh();
-        $this->assertSame($originalUrl, $product->image_url, 'Already-processed image_url should not change');
+        app(TenantContext::class)->runForShop($shop->id, function () use ($originalUrl, $product): void {
+            $product->refresh();
+            $this->assertSame($originalUrl, $product->image_url, 'Already-processed image_url should not change');
+        });
     }
 
     public function test_command_skips_remote_image_urls(): void
@@ -131,8 +138,10 @@ class OptimizeImagesCommandTest extends TestCase
             ->expectsOutputToContain('remote image URL')
             ->assertExitCode(0);
 
-        $product->refresh();
-        $this->assertSame('https://images.pexels.com/photos/12703064/pexels-photo-12703064.jpeg?auto=compress&cs=tinysrgb&w=800', $product->image_url);
+        app(TenantContext::class)->runForShop($shop->id, function () use ($product): void {
+            $product->refresh();
+            $this->assertSame('https://images.pexels.com/photos/12703064/pexels-photo-12703064.jpeg?auto=compress&cs=tinysrgb&w=800', $product->image_url);
+        });
     }
 
     /**
@@ -199,7 +208,9 @@ class OptimizeImagesCommandTest extends TestCase
             ->assertExitCode(0);
 
         // image_url should remain unchanged (skipped, not updated)
-        $product->refresh();
-        $this->assertSame($originalUrl, $product->image_url);
+        app(TenantContext::class)->runForShop($shop->id, function () use ($originalUrl, $product): void {
+            $product->refresh();
+            $this->assertSame($originalUrl, $product->image_url);
+        });
     }
 }

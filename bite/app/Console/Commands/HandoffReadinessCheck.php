@@ -7,6 +7,7 @@ use App\Models\Shop;
 use App\Models\User;
 use App\Services\BillingService;
 use App\Services\WhatsAppService;
+use App\Tenancy\TenantContext;
 use Illuminate\Console\Command;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
@@ -36,9 +37,15 @@ class HandoffReadinessCheck extends Command
     public function handle(BillingService $billing, Schedule $schedule, HttpKernel $httpKernel): int
     {
         $shop = Shop::where('slug', (string) $this->argument('shop'))->first();
+        $restaurantChecks = $shop
+            ? app(TenantContext::class)->runForShop($shop->id, fn (): array => [
+                ...$this->restaurantChecks($shop, $billing),
+                ...$this->httpChecks($shop),
+            ])
+            : $this->restaurantChecks(null, $billing);
+
         $checks = [
-            ...$this->restaurantChecks($shop, $billing),
-            ...$this->httpChecks($shop),
+            ...$restaurantChecks,
             ...$this->ownerSurfaceChecks($shop, $httpKernel),
             ...$this->serverChecks($schedule),
         ];
@@ -315,7 +322,10 @@ class HandoffReadinessCheck extends Command
             return [];
         }
 
-        $owner = $this->handoffOwner($shop);
+        $owner = app(TenantContext::class)->runForShop(
+            $shop->id,
+            fn () => $this->handoffOwner($shop),
+        );
         $surfaces = [
             'dashboard' => 'Owner dashboard loads',
             'pos.dashboard' => 'Owner POS loads',
@@ -350,7 +360,10 @@ class HandoffReadinessCheck extends Command
             }
 
             $url = route($routeName, [], false);
-            $result = $this->authenticatedGetStatus($owner, $url, $httpKernel);
+            $result = app(TenantContext::class)->runForShop(
+                $shop->id,
+                fn () => $this->authenticatedGetStatus($owner, $url, $httpKernel),
+            );
 
             if (is_int($result)) {
                 $checks[] = $this->check(

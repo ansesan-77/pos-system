@@ -8,6 +8,7 @@ use App\Models\Shop;
 use App\Models\User;
 use App\Services\BillingService;
 use App\Services\ImageService;
+use App\Tenancy\TenantContext;
 use Database\Seeders\SourdoughMenuSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -47,14 +48,16 @@ class SourdoughSeederTest extends TestCase
         $this->assertNotNull($shop, 'Seeder should create the sourdough shop');
 
         // Full bilingual menu: 33 items across 6 categories.
-        $this->assertSame(6, Category::where('shop_id', $shop->id)->count());
-        $this->assertSame(33, Product::where('shop_id', $shop->id)->count());
+        app(TenantContext::class)->runForShop($shop->id, function () use ($shop): void {
+            $this->assertSame(6, Category::where('shop_id', $shop->id)->count());
+            $this->assertSame(33, Product::where('shop_id', $shop->id)->count());
 
-        // Every product carries both locales.
-        $missingArabic = Product::where('shop_id', $shop->id)
-            ->where(fn ($q) => $q->whereNull('name_ar')->orWhere('name_ar', ''))
-            ->count();
-        $this->assertSame(0, $missingArabic, 'Every seeded product must be bilingual');
+            // Every product carries both locales.
+            $missingArabic = Product::where('shop_id', $shop->id)
+                ->where(fn ($q) => $q->whereNull('name_ar')->orWhere('name_ar', ''))
+                ->count();
+            $this->assertSame(0, $missingArabic, 'Every seeded product must be bilingual');
+        });
 
         // Non-expiring shop + billing bypass (#19): the long generic trial makes
         // BillingService treat the shop as Pro, so 33 products clear the Free
@@ -85,7 +88,9 @@ class SourdoughSeederTest extends TestCase
 
         $this->assertSame(1, Shop::where('slug', 'sourdough')->count());
         $shop = Shop::where('slug', 'sourdough')->first();
-        $this->assertSame(33, Product::where('shop_id', $shop->id)->count());
+        app(TenantContext::class)->runForShop($shop->id, function () use ($shop): void {
+            $this->assertSame(33, Product::where('shop_id', $shop->id)->count());
+        });
     }
 
     public function test_production_seed_requires_explicit_sourdough_admin_password(): void

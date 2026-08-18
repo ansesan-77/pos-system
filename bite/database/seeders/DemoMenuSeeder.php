@@ -8,6 +8,7 @@ use App\Models\ModifierOption;
 use App\Models\Product;
 use App\Models\Shop;
 use App\Services\ImageService;
+use App\Tenancy\TenantContext;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -58,6 +59,14 @@ class DemoMenuSeeder extends Seeder
      * Usage: (new DemoMenuSeeder)->seedForShop($shop);
      */
     public function seedForShop(Shop $shop): void
+    {
+        app(TenantContext::class)->runForShop(
+            $shop->id,
+            fn () => $this->seedForShopWithinTenant($shop),
+        );
+    }
+
+    private function seedForShopWithinTenant(Shop $shop): void
     {
         // ── Categories ──────────────────────────────────────────
         $hotDrinks = Category::create([
@@ -274,6 +283,14 @@ class DemoMenuSeeder extends Seeder
      */
     public function ensureDemoImagesForShop(Shop $shop): void
     {
+        app(TenantContext::class)->runForShop(
+            $shop->id,
+            fn () => $this->ensureDemoImagesForShopWithinTenant($shop),
+        );
+    }
+
+    private function ensureDemoImagesForShopWithinTenant(Shop $shop): void
+    {
         $imageService = app(ImageService::class);
 
         Product::where('shop_id', $shop->id)
@@ -366,12 +383,14 @@ class DemoMenuSeeder extends Seeder
             ]
         );
 
-        if ($shop->products()->exists()) {
-            $this->ensureDemoImagesForShop($shop);
+        app(TenantContext::class)->runForShop($shop->id, function () use ($shop): void {
+            if ($shop->products()->exists()) {
+                $this->ensureDemoImagesForShop($shop);
 
-            return;
-        }
+                return;
+            }
 
-        $this->seedForShop($shop);
+            $this->seedForShop($shop);
+        });
     }
 }

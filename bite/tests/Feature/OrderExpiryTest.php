@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Order;
 use App\Models\Shop;
+use App\Tenancy\TenantContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -32,9 +33,11 @@ class OrderExpiryTest extends TestCase
         ]);
 
         // 3. Trigger the cleanup logic (we'll implement this as a static method for now)
-        Order::cancelExpired();
+        app(TenantContext::class)->runForShop($shop->id, function () use ($activeOrder, $expiredOrder): void {
+            Order::cancelExpired();
 
-        $this->assertEquals('cancelled', $expiredOrder->fresh()->status);
-        $this->assertEquals('unpaid', $activeOrder->fresh()->status);
+            $this->assertEquals('cancelled', $expiredOrder->fresh()->status);
+            $this->assertEquals('unpaid', $activeOrder->fresh()->status);
+        });
     }
 }
