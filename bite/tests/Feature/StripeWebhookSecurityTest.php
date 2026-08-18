@@ -407,10 +407,27 @@ class StripeWebhookSecurityTest extends TestCase
             $payload
         )->assertOk()->assertJson(['received' => true]);
 
-        $paid = $order->fresh();
-        $this->assertSame('paid', $paid->status);
-        $this->assertSame('split', $paid->payment_method);
-        $this->assertEqualsWithDelta(15.00, $paid->paid_total, 0.0001);
+        /*
+         * The webhook restores TenantContext after processing.
+         *
+         * Payment is tenant-owned and intentionally fails closed outside
+         * an established restaurant context, so financial aggregate
+         * assertions must be evaluated inside the owning tenant.
+         */
+        app(\App\Tenancy\TenantContext::class)->runForShop(
+            $shop->id,
+            function () use ($order): void {
+                $paid = $order->fresh();
+
+                $this->assertSame('paid', $paid->status);
+                $this->assertSame('split', $paid->payment_method);
+                $this->assertEqualsWithDelta(
+                    15.00,
+                    $paid->paid_total,
+                    0.0001
+                );
+            }
+        );
     }
 
     public function test_stripe_payment_currency_must_match_order_shop_currency(): void

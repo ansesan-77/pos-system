@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\Guest\GuestOrderController;
+use App\Http\Middleware\ResolveTenantContext;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -26,6 +27,9 @@ Route::prefix('guest')->name('api.guest.')->group(function () {
 
     Route::get('orders/{order:tracking_token}', [GuestOrderController::class, 'show'])
         ->whereUuid('order')
-        ->middleware('throttle:guest-api')
+        ->middleware([
+            ResolveTenantContext::class,
+            'throttle:guest-api',
+        ])
         ->name('orders.show');
 });

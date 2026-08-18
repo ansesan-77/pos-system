@@ -8,6 +8,7 @@ use App\Models\Payment;
 use App\Models\ShiftClosure;
 use App\Services\LoyaltyService;
 use App\Services\PrintNodeService;
+use App\Tenancy\VerifiedOrderTenantBoundary;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -92,76 +93,139 @@ class StripeWebhookController extends Controller
                     return;
                 }
 
-                $order = Order::query()->with('shop')->whereKey((int) $orderId)->lockForUpdate()->first();
-                if (! $order || $order->status !== 'unpaid') {
+                /*
+                 * Stripe-Signature was already verified above.
+                 *
+                 * Only now may the trusted order identifier be used for the
+                 * minimal physical lookup order_id -> shop_id.
+                 *
+                 * All Eloquent operations remain protected by TenantScope.
+                 */
+                $resolved = app(VerifiedOrderTenantBoundary::class)->runForOrder(
+                    (int) $orderId,
+                    function () use ($orderId, $eventId, $data): void {
+                        $order = Order::query()
+                            ->with('shop')
+                            ->whereKey((int) $orderId)
+                            ->lockForUpdate()
+                            ->first();
+
+                        if (! $order || $order->status !== 'unpaid') {
+                            $this->markWebhookProcessed($eventId);
+
+                            return;
+                        }
+
+                        $currency = strtolower((string) ($data->currency ?? 'omr'));
+                        $expectedCurrency = strtolower(
+                            (string) ($order->shop?->currency_code ?: 'OMR')
+                        );
+
+                        if ($currency === '' || $currency !== $expectedCurrency) {
+                            Log::warning(
+                                'Stripe payment currency did not match order shop currency.',
+                                [
+                                    'order_id' => $order->id,
+                                    'shop_id' => $order->shop_id,
+                                    'stripe_currency' => $currency,
+                                    'expected_currency' => $expectedCurrency,
+                                ]
+                            );
+
+                            $this->markWebhookProcessed($eventId);
+
+                            return;
+                        }
+
+                        $currencyDecimals = (int) (
+                            $order->shop?->currency_decimals ?? 3
+                        );
+
+                        $divisor = 10 ** $currencyDecimals;
+
+                        $amount = round(
+                            ((float) ($data->amount_received ?? 0)) / $divisor,
+                            3
+                        );
+
+                        if ($amount <= 0) {
+                            $this->markWebhookProcessed($eventId);
+
+                            return;
+                        }
+
+                        $balance = round($order->balance_due, 3);
+                        $tolerance = 0.0005;
+
+                        if (abs($amount - $balance) > $tolerance) {
+                            $this->recordStripeAmountMismatch(
+                                $order,
+                                $eventId,
+                                $data,
+                                $amount,
+                                $balance
+                            );
+
+                            $this->markWebhookProcessed($eventId);
+
+                            return;
+                        }
+
+                        if (
+                            $order->shop
+                            && ShiftClosure::isClosedFor($order->shop)
+                        ) {
+                            $this->recordStripePaymentAfterShiftClose(
+                                $order,
+                                $eventId,
+                                $data,
+                                $amount
+                            );
+
+                            $this->markWebhookProcessed($eventId);
+
+                            return;
+                        }
+
+                        Payment::forceCreate([
+                            'shop_id' => $order->shop_id,
+                            'order_id' => $order->id,
+                            'amount' => $amount,
+                            'method' => 'stripe',
+                            'provider_reference' => (string) ($data->id ?? ''),
+                            'created_by' => null,
+                            'paid_at' => now(),
+                        ]);
+
+                        $order->refresh();
+
+                        if ($order->balance_due <= 0) {
+                            $order->update([
+                                'status' => 'paid',
+                                'payment_method' => (
+                                    $order->paymentSummaryMethod() ?? 'stripe'
+                                ),
+                                'paid_at' => now(),
+                            ]);
+
+                            AuditLog::record(
+                                'order.paid',
+                                $order,
+                                ['payment_method' => 'stripe']
+                            );
+
+                            app(LoyaltyService::class)->award($order);
+
+                            $this->printOrderSafely($order, 'kitchen');
+                        }
+
+                        $this->markWebhookProcessed($eventId);
+                    }
+                );
+
+                if (! $resolved) {
                     $this->markWebhookProcessed($eventId);
-
-                    return;
                 }
-
-                $currency = strtolower((string) ($data->currency ?? 'omr'));
-                $expectedCurrency = strtolower((string) ($order->shop?->currency_code ?: 'OMR'));
-                if ($currency === '' || $currency !== $expectedCurrency) {
-                    Log::warning('Stripe payment currency did not match order shop currency.', [
-                        'order_id' => $order->id,
-                        'shop_id' => $order->shop_id,
-                        'stripe_currency' => $currency,
-                        'expected_currency' => $expectedCurrency,
-                    ]);
-                    $this->markWebhookProcessed($eventId);
-
-                    return;
-                }
-
-                $currencyDecimals = (int) ($order->shop?->currency_decimals ?? 3);
-                $divisor = 10 ** $currencyDecimals;
-                $amount = round(((float) ($data->amount_received ?? 0)) / $divisor, 3);
-                if ($amount <= 0) {
-                    $this->markWebhookProcessed($eventId);
-
-                    return;
-                }
-
-                $balance = round($order->balance_due, 3);
-                $tolerance = 0.0005;
-                if (abs($amount - $balance) > $tolerance) {
-                    $this->recordStripeAmountMismatch($order, $eventId, $data, $amount, $balance);
-                    $this->markWebhookProcessed($eventId);
-
-                    return;
-                }
-
-                if ($order->shop && ShiftClosure::isClosedFor($order->shop)) {
-                    $this->recordStripePaymentAfterShiftClose($order, $eventId, $data, $amount);
-                    $this->markWebhookProcessed($eventId);
-
-                    return;
-                }
-
-                Payment::forceCreate([
-                    'shop_id' => $order->shop_id,
-                    'order_id' => $order->id,
-                    'amount' => $amount,
-                    'method' => 'stripe',
-                    'provider_reference' => (string) ($data->id ?? ''),
-                    'created_by' => null,
-                    'paid_at' => now(),
-                ]);
-
-                $order->refresh();
-                if ($order->balance_due <= 0) {
-                    $order->update([
-                        'status' => 'paid',
-                        'payment_method' => $order->paymentSummaryMethod() ?? 'stripe',
-                        'paid_at' => now(),
-                    ]);
-
-                    AuditLog::record('order.paid', $order, ['payment_method' => 'stripe']);
-                    app(LoyaltyService::class)->award($order);
-                    $this->printOrderSafely($order, 'kitchen');
-                }
-
-                $this->markWebhookProcessed($eventId);
             });
         } catch (QueryException $e) {
             if ($this->isDuplicateWebhookEvent($e)) {

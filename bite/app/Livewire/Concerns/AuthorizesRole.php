@@ -3,6 +3,7 @@
 namespace App\Livewire\Concerns;
 
 use App\Services\BillingService;
+use App\Tenancy\TenantContext;
 use Illuminate\Support\Facades\Auth;
 
 /**
@@ -35,6 +36,33 @@ trait AuthorizesRole
             403,
             'Unauthorized role.'
         );
+
+        /*
+         * Livewire actions run through /livewire/update, not necessarily the
+         * original application route. Re-establish the authenticated
+         * restaurant tenant on every component lifecycle.
+         *
+         * Never turn Super Admin into an implicit tenant or platform bypass.
+         */
+        if ($user && ! $user->is_super_admin && (int) $user->shop_id > 0) {
+            $tenantContext = app(TenantContext::class);
+            $shopId = (int) $user->shop_id;
+
+            abort_if(
+                $tenantContext->isBypassed(),
+                403,
+                'Platform tenant bypass is not allowed in restaurant Livewire components.'
+            );
+
+            abort_if(
+                $tenantContext->hasTenant()
+                    && $tenantContext->shopId() !== $shopId,
+                403,
+                'Tenant context mismatch.'
+            );
+
+            $tenantContext->setShopId($shopId);
+        }
 
         if (! $user || $user->is_super_admin || ! $this->requiresActiveSubscribedShop()) {
             return;

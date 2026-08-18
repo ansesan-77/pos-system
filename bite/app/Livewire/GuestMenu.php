@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Livewire\Concerns\UsesShopTenantContext;
 use App\Models\GroupCart;
 use App\Models\Order;
 use App\Models\Product;
@@ -23,6 +24,8 @@ use Throwable;
 
 class GuestMenu extends Component
 {
+    use UsesShopTenantContext;
+
     public Shop $shop;
 
     public $cart = [];
@@ -96,6 +99,13 @@ class GuestMenu extends Component
 
     public function mount(Shop $shop)
     {
+        /*
+         * Initial public request: the explicit Shop is the trusted tenant
+         * authority. Subsequent Livewire requests are handled by the concern's
+         * hydrate hook.
+         */
+        $this->establishShopTenantContext($shop);
+
         abort_if($shop->status === 'suspended' || ! app(BillingService::class)->isSubscribed($shop), 404);
 
         $this->shop = $shop;

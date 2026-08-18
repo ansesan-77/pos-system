@@ -12,6 +12,7 @@ use App\Models\Shop;
 use App\Support\ShopClock;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -247,7 +248,7 @@ class GuestOrderApiTest extends TestCase
             ->assertJsonPath('message', __('guest.shop_closed'))
             ->assertJsonPath('field', 'order');
 
-        $this->assertSame(0, Order::where('shop_id', $shop->id)->count());
+        $this->assertSame(0, DB::table('orders')->where('shop_id', $shop->id)->count());
     }
 
     public function test_quote_rejects_guest_cart_when_shop_is_closed(): void
@@ -300,7 +301,7 @@ class GuestOrderApiTest extends TestCase
             ->assertJsonPath('message', __('guest.shift_closed'))
             ->assertJsonPath('field', 'order');
 
-        $this->assertSame(0, Order::where('shop_id', $shop->id)->count());
+        $this->assertSame(0, DB::table('orders')->where('shop_id', $shop->id)->count());
     }
 
     public function test_store_is_idempotent_on_repeated_key(): void
@@ -328,7 +329,7 @@ class GuestOrderApiTest extends TestCase
             $first->json('data.tracking_token'),
             $second->json('data.tracking_token'),
         );
-        $this->assertSame(1, Order::where('shop_id', $shop->id)->count());
+        $this->assertSame(1, DB::table('orders')->where('shop_id', $shop->id)->count());
     }
 
     public function test_store_never_trusts_client_total(): void

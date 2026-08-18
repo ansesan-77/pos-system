@@ -10,10 +10,12 @@ use App\Models\Product;
 use App\Models\ShiftClosure;
 use App\Models\Shop;
 use App\Support\ShopHours;
+use App\Tenancy\TenantContext;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use RuntimeException;
 
 /**
  * Quote + create the guest order from an untrusted cart.
@@ -43,6 +45,14 @@ class GuestOrderService
      * @param  array  $cart  Untrusted cart lines (solo or group JSON).
      */
     public function quote(Shop $shop, array $cart, array $context = []): array
+    {
+        return $this->runWithinShop(
+            $shop,
+            fn (): array => $this->quoteWithinTenant($shop, $cart, $context)
+        );
+    }
+
+    private function quoteWithinTenant(Shop $shop, array $cart, array $context = []): array
     {
         if (empty($cart)) {
             return ['outcome' => 'ok', 'items' => [], 'subtotal' => 0.0, 'tax' => 0.0, 'total' => 0.0];
@@ -113,6 +123,14 @@ class GuestOrderService
      * @param  array  $cart  Untrusted cart lines (solo or group JSON).
      */
     public function create(Shop $shop, array $cart, array $context = []): array
+    {
+        return $this->runWithinShop(
+            $shop,
+            fn (): array => $this->createWithinTenant($shop, $cart, $context)
+        );
+    }
+
+    private function createWithinTenant(Shop $shop, array $cart, array $context = []): array
     {
         if (empty($cart)) {
             return ['outcome' => 'empty'];
@@ -220,6 +238,14 @@ class GuestOrderService
      */
     public function createForCounter(Shop $shop, array $cart, array $context = []): array
     {
+        return $this->runWithinShop(
+            $shop,
+            fn (): array => $this->createForCounterWithinTenant($shop, $cart, $context)
+        );
+    }
+
+    private function createForCounterWithinTenant(Shop $shop, array $cart, array $context = []): array
+    {
         if (empty($cart)) {
             return ['outcome' => 'empty'];
         }
@@ -291,6 +317,44 @@ class GuestOrderService
         }
 
         return ['outcome' => 'created', 'order' => $persisted['order']];
+    }
+
+    /**
+     * Execute shop-bound business logic inside an explicit tenant boundary.
+     *
+     * An unresolved context or a platform bypass is temporarily narrowed to
+     * the Shop argument. An already-bound different tenant is never silently
+     * replaced because that would hide an authorization or routing defect.
+     */
+    private function runWithinShop(Shop $shop, callable $callback): mixed
+    {
+        $context = app(TenantContext::class);
+        $shopId = (int) $shop->getKey();
+
+        if ($shopId <= 0) {
+            throw new RuntimeException(
+                'Tenant shop must be persisted before shop-bound work can run.'
+            );
+        }
+
+        if ($context->hasTenant()) {
+            if ($context->shopId() !== $shopId) {
+                throw new RuntimeException(
+                    sprintf(
+                        'Tenant context mismatch: active tenant %d cannot execute shop %d.',
+                        $context->shopId(),
+                        $shopId
+                    )
+                );
+            }
+
+            return $callback();
+        }
+
+        return $context->runForShop(
+            $shopId,
+            $callback
+        );
     }
 
     /**

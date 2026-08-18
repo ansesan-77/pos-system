@@ -5,7 +5,6 @@ namespace Tests\Feature;
 use App\Models\Category;
 use App\Models\ModifierGroup;
 use App\Models\ModifierOption;
-use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\ShiftClosure;
@@ -14,6 +13,7 @@ use App\Services\GuestOrderService;
 use App\Support\ShopClock;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -159,7 +159,7 @@ class GuestOrderServiceTest extends TestCase
 
         $this->assertSame('invalid', $result['outcome']);
         $this->assertSame('order', $result['error_field']);
-        $this->assertSame(0, Order::count());
+        $this->assertSame(0, DB::table('orders')->count());
     }
 
     public static function invalidQuantityCarts(): array
@@ -241,7 +241,7 @@ class GuestOrderServiceTest extends TestCase
         $this->assertSame('created', $first['outcome']);
         $this->assertSame('duplicate', $second['outcome']);
         $this->assertSame($first['order']->id, $second['order']->id);
-        $this->assertSame(1, Order::where('shop_id', $shop->id)->count());
+        $this->assertSame(1, DB::table('orders')->where('shop_id', $shop->id)->count());
     }
 
     public function test_create_rejects_reused_idempotency_key_with_different_cart(): void
@@ -257,7 +257,7 @@ class GuestOrderServiceTest extends TestCase
         $this->assertSame('invalid', $second['outcome']);
         $this->assertSame('order', $second['error_field']);
         $this->assertSame(__('guest.idempotency_conflict'), $second['error']);
-        $this->assertSame(1, Order::where('shop_id', $shop->id)->count());
+        $this->assertSame(1, DB::table('orders')->where('shop_id', $shop->id)->count());
     }
 
     public function test_create_for_counter_rejects_reused_idempotency_key_with_different_cart(): void
@@ -273,7 +273,7 @@ class GuestOrderServiceTest extends TestCase
         $this->assertSame('invalid', $second['outcome']);
         $this->assertSame('order', $second['error_field']);
         $this->assertSame(__('guest.idempotency_conflict'), $second['error']);
-        $this->assertSame(1, Order::where('shop_id', $shop->id)->count());
+        $this->assertSame(1, DB::table('orders')->where('shop_id', $shop->id)->count());
     }
 
     public function test_create_requires_customer_name(): void
@@ -289,7 +289,7 @@ class GuestOrderServiceTest extends TestCase
         $this->assertSame('invalid', $result['outcome']);
         $this->assertSame('order', $result['error_field']);
         $this->assertSame(__('guest.name_required'), $result['error']);
-        $this->assertSame(0, Order::count());
+        $this->assertSame(0, DB::table('orders')->count());
     }
 
     public function test_create_requires_valid_phone(): void
@@ -304,7 +304,7 @@ class GuestOrderServiceTest extends TestCase
 
         $this->assertSame('invalid', $result['outcome']);
         $this->assertSame('loyalty', $result['error_field']);
-        $this->assertSame(0, Order::count());
+        $this->assertSame(0, DB::table('orders')->count());
     }
 
     public function test_create_rejects_guest_order_when_shop_is_closed(): void
@@ -330,7 +330,7 @@ class GuestOrderServiceTest extends TestCase
         $this->assertSame('invalid', $result['outcome']);
         $this->assertSame('order', $result['error_field']);
         $this->assertSame(__('guest.shop_closed'), $result['error']);
-        $this->assertSame(0, Order::count());
+        $this->assertSame(0, DB::table('orders')->count());
     }
 
     public function test_quote_rejects_guest_cart_when_shop_is_closed(): void
@@ -380,7 +380,7 @@ class GuestOrderServiceTest extends TestCase
         $this->assertSame('invalid', $result['outcome']);
         $this->assertSame('order', $result['error_field']);
         $this->assertSame(__('guest.shift_closed'), $result['error']);
-        $this->assertSame(0, Order::where('shop_id', $shop->id)->count());
+        $this->assertSame(0, DB::table('orders')->where('shop_id', $shop->id)->count());
     }
 
     public function test_counter_order_service_rejects_new_order_after_shift_close_defensively(): void
@@ -396,7 +396,7 @@ class GuestOrderServiceTest extends TestCase
         $this->assertSame('invalid', $result['outcome']);
         $this->assertSame('order', $result['error_field']);
         $this->assertSame(__('guest.shift_closed'), $result['error']);
-        $this->assertSame(0, Order::where('shop_id', $shop->id)->count());
+        $this->assertSame(0, DB::table('orders')->where('shop_id', $shop->id)->count());
     }
 
     public function test_create_accepts_guest_order_during_business_hours(): void
@@ -420,7 +420,7 @@ class GuestOrderServiceTest extends TestCase
         ]);
 
         $this->assertSame('created', $result['outcome']);
-        $this->assertSame(1, Order::where('shop_id', $shop->id)->count());
+        $this->assertSame(1, DB::table('orders')->where('shop_id', $shop->id)->count());
     }
 
     public function test_create_accepts_guest_order_during_overnight_business_hours(): void
@@ -445,7 +445,7 @@ class GuestOrderServiceTest extends TestCase
         ]);
 
         $this->assertSame('created', $result['outcome']);
-        $this->assertSame(1, Order::where('shop_id', $shop->id)->count());
+        $this->assertSame(1, DB::table('orders')->where('shop_id', $shop->id)->count());
     }
 
     public function test_quote_uses_safe_timezone_fallback_for_stale_branding_data(): void
@@ -480,7 +480,7 @@ class GuestOrderServiceTest extends TestCase
         ]);
 
         $this->assertSame('unavailable', $result['outcome']);
-        $this->assertSame(0, Order::count());
+        $this->assertSame(0, DB::table('orders')->count());
     }
 
     private function closeShiftFor(Shop $shop): void

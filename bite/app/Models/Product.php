@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Tenancy\Concerns\BelongsToTenant;
 use App\Traits\HasTranslations;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -10,7 +11,7 @@ use Illuminate\Support\Collection;
 
 class Product extends Model
 {
-    use HasFactory, HasTranslations;
+    use BelongsToTenant, HasFactory, HasTranslations;
 
     protected $fillable = [
         'category_id',
